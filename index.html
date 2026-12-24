@@ -27,9 +27,9 @@
   #cab * { fill: none; stroke: var(--ink); stroke-width: 1.4; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
   #cab text { fill: var(--ink); stroke: none; font: 600 11px/1 -apple-system, "Segoe UI", system-ui, sans-serif; letter-spacing: .22em; text-anchor: middle; }
   #cab .dim { stroke: #8f8672; } #cab text.dim { fill: #8f8672; stroke: none; }
-  #cab .hit, #cab .chbtn rect.hit { fill: transparent; stroke: none; pointer-events: all; cursor: pointer; }
-  #cab .chbtn rect { stroke: #8f8672; } #cab .chbtn text { font-size: 15px; letter-spacing: 0; fill: #8f8672; }
-  #cab .chbtn.on rect { stroke: #ffd27a; } #cab .chbtn.on text { fill: #ffd27a; }
+  #cab .hit, #cab .chbtn rect.hit { fill: transparent; stroke: none !important; pointer-events: all; cursor: pointer; outline: none; }
+  #cab .chbtn rect.bt { stroke: #8f8672; } #cab .chbtn text { font-size: 15px; letter-spacing: 0; fill: #8f8672; }
+  #cab .chbtn.on rect.bt { stroke: #ffd27a; } #cab .chbtn.on text { fill: #ffd27a; }
   #cab .knob { transform-box: fill-box; transform-origin: 50% 50%; transition: transform .35s cubic-bezier(.3,1.4,.5,1); }
   #cab #led { stroke: #5a5446; } #cab.pow #led { fill: #ffb347; stroke: #ffb347; }
   #scr { position: absolute; left: 8.4%; top: 20.225%; width: 57.6%; height: 60.674%; border-radius: 6.9% / 9.3%; overflow: hidden; background: #000; }
@@ -69,7 +69,7 @@
     <text x="772" y="372" class="dim">MENU</text><text x="872" y="372" class="dim">PATTERN</text>
     <g id="chbtns"></g>
     <rect x="724" y="468" width="200" height="38" rx="8" class="dim"/>
-    <text x="824" y="493" style="font-size:17px;letter-spacing:.18em;font-weight:500" id="brand">@leftwych</text>
+    <text x="824" y="493" style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace;font-size:17px;letter-spacing:.06em;font-weight:500" id="brand">@leftwych</text>
     <g id="pwr"><circle cx="750" cy="566" r="16"/><path d="M744 560 A9 9 0 1 0 756 560"/><path d="M750 553 L750 566"/><circle cx="750" cy="566" r="26" class="hit"/></g>
     <circle id="led" cx="796" cy="566" r="5"/>
     <path d="M846 552V580M860 552V580M874 552V580M888 552V580M902 552V580" class="dim"/>

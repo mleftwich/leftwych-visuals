@@ -47,7 +47,7 @@
   CH.forEach((c, i) => {
     const gr = document.createElementNS(NS, "g"); gr.setAttribute("class", "chbtn"); gr.dataset.ch = i;
     const x = 722 + i * 40;
-    gr.innerHTML = `<rect x="${x}" y="392" width="34" height="30" rx="6"/><text x="${x + 17}" y="413">${i + 1}</text><rect class="hit" x="${x - 3}" y="388" width="40" height="38"/>`;
+    gr.innerHTML = `<rect class="bt" x="${x}" y="392" width="34" height="30" rx="6"/><text x="${x + 17}" y="413">${i + 1}</text><rect class="hit" x="${x - 3}" y="388" width="40" height="38"/>`;
     gr.addEventListener("pointerdown", (e) => { e.preventDefault(); setChannel(i); });
     $("chbtns").appendChild(gr);
   });
@@ -192,6 +192,7 @@
     td = new Float32Array(an.fftSize);
     analyzer = new Analyzer(ac.sampleRate, an.fftSize);
     analyzer.gateDb = +$("gate").value;
+    ac.onstatechange = () => { if (ac.state === "running" && cur === "mic") setStatus("Listening: " + (stream && stream.getAudioTracks()[0].label || "microphone") + ". Watch the meter; if it moves in a quiet room, raise the noise gate."); };
   }
 
   function stopLive() {
@@ -240,25 +241,31 @@
       else setStatus("Could not start the microphone: " + (e.message || e.name), true);
       return;
     }
-    try { await resumed; } catch (e) {}
+    const mine = stream;
+    // A browser may keep the audio engine paused until the first tap, so never wait on it for long.
+    try { await Promise.race([resumed, new Promise((r) => setTimeout(r, 400))]); } catch (e) {}
+    if (stream !== mine) { mine.getTracks().forEach((t) => t.stop()); return; }       // Stop or Demo was pressed meanwhile
     micNode = ac.createMediaStreamSource(stream);
     micNode.connect(an);                     // analyser only: never to the speakers, so no feedback
     cur = "mic";
     $("listen").textContent = "Stop"; $("listen").classList.add("on");
     $("demo").classList.remove("on");
     const label = stream.getAudioTracks()[0].label || "microphone";
-    setStatus("Listening: " + label + ". Watch the meter; if it moves in a quiet room, raise the noise gate.");
+    setStatus(ac.state === "running" ? "Listening: " + label + ". Watch the meter; if it moves in a quiet room, raise the noise gate."
+      : "Microphone connected. Tap the screen once to start it (the browser needs a tap first).");
     await listMics();
     lockScreen();
   }
 
-  $("listen").addEventListener("click", () => { if (cur === "mic") { stopLive(); setStatus("Stopped. Demo signal."); } else startMic(); });
-  $("demo").addEventListener("click", () => { stopLive(); setStatus("Demo signal. Press Listen to use the microphone."); });
+  let userPicked = false;      // set once the person chooses Stop, Demo or a file, so auto-listen never overrides them
+  $("listen").addEventListener("click", () => { if (cur === "mic") { userPicked = true; stopLive(); setStatus("Stopped. Demo signal."); } else startMic(); });
+  $("demo").addEventListener("click", () => { userPicked = true; stopLive(); setStatus("Demo signal. Press Listen to use the microphone."); });
   $("mic").addEventListener("change", () => { store.set("mic", $("mic").value); if (cur === "mic") startMic(); });
 
   $("file").addEventListener("change", async (e) => {
     const f = e.target.files && e.target.files[0];
     if (!f) return;
+    userPicked = true;
     ensureAudio();
     ac.resume();
     stopLive();
@@ -412,7 +419,17 @@
   applyInvert(store.get("inv", "0") === "1");
   resize();
   setChannel(chIx);
+  window.addEventListener("pointerdown", () => { if (ac && ac.state === "suspended") ac.resume(); }, true);
+  window.addEventListener("keydown", () => { if (ac && ac.state === "suspended") ac.resume(); }, true);
   fx.osd = 0; fx.noise = 0;
   showUi(15000);
   requestAnimationFrame(frame);
+  // Listen from the start. If the browser wants a tap first (iPhone), the first tap anywhere starts it.
+  (async () => {
+    setStatus("Asking for the microphone...");
+    await startMic();
+    if (cur !== "mic" && !userPicked) {
+      window.addEventListener("pointerdown", () => { if (!cur && !userPicked) startMic(); }, { once: true });
+    }
+  })();
 })();

@@ -26,9 +26,9 @@
   const CH = [
     { name: "RINGS", s: Rings, vec: true, tint: [1, 1, 1], scan: 0.10, mask: 0.10, bloom: 0.15, grain: 0.02, curve: 0.03 },
     { name: "SAND", s: Sand, vec: true, tint: [1, 1, 1], scan: 0.10, mask: 0.10, bloom: 0.15, grain: 0.02, curve: 0.03 },
-    { name: "GAME", s: R.Game, tint: [1, 1, 1], scan: 0.30, mask: 0.20, bloom: 0.30, grain: 0.03, curve: 0.05 },
+    { name: "GAME", s: R.Game, tint: [1, 1, 1], scan: 0.16, mask: 0.12, bloom: 0.45, grain: 0.04, curve: 0.05 },
     { name: "VIS", s: R.Vis, tint: [1, 1, 1], scan: 0.30, mask: 0.20, bloom: 0.35, grain: 0.03, curve: 0.05 },
-    { name: "COZY", s: R.Cozy, tint: [1, 0.96, 0.88], scan: 0.18, mask: 0.10, bloom: 0.40, grain: 0.06, curve: 0.05 },
+    { name: "COZY", s: R.Cozy, lit: true, tint: [1, 0.96, 0.88], scan: 0.14, mask: 0.10, bloom: 0.35, grain: 0.05, curve: 0.05 },
   ];
   let chIx = clamp(parseInt(store.get("chan", store.get("scene", "0")), 10) || 0, 0, CH.length - 1);
   const fx = { noise: 0, tear: 0, osd: 0 };
@@ -48,7 +48,7 @@
     const gr = document.createElementNS(NS, "g"); gr.setAttribute("class", "chbtn"); gr.dataset.ch = i;
     const x = 722 + i * 40;
     gr.innerHTML = `<rect x="${x}" y="392" width="34" height="30" rx="6"/><text x="${x + 17}" y="413">${i + 1}</text><rect class="hit" x="${x - 3}" y="388" width="40" height="38"/>`;
-    gr.addEventListener("click", () => setChannel(i));
+    gr.addEventListener("pointerdown", (e) => { e.preventDefault(); setChannel(i); });
     $("chbtns").appendChild(gr);
   });
   [["ticks1", 772], ["ticks2", 872]].forEach(([id, cx]) => {
@@ -66,7 +66,6 @@
     if (c.vec) Theme.clear(g, SW, SH);
     $("chan").value = String(i);
     document.querySelectorAll(".chbtn").forEach((b) => b.classList.toggle("on", +b.dataset.ch === i));
-    $("k1").style.transform = `rotate(${-120 + i * 60}deg)`;
     $("patrow").style.display = c.s.names ? "" : "none";
     $("sizerow").style.display = c.vec ? "" : "none";
     $("densrow").style.display = i === 1 ? "" : "none";
@@ -317,14 +316,18 @@
   function showUi(ms) {
     ui.classList.remove("off"); document.body.classList.remove("nocursor");
     clearTimeout(hideTimer);
-    hideTimer = setTimeout(hideUi, ms || 8000);
+    hideTimer = setTimeout(hideUi, ms || 20000);
   }
   function hideUi() { ui.classList.add("off"); document.body.classList.add("nocursor"); clearTimeout(hideTimer); }
-  $("hide").addEventListener("click", hideUi);
-  window.addEventListener("pointerdown", () => { if (ui.classList.contains("off")) showUi(); else showUi(); }, true);
+  $("x").addEventListener("click", hideUi);
+  // Using the menu keeps it open. Tapping the screen opens it only when the TV frame is off (there is no dial then).
+  window.addEventListener("pointerdown", (e) => {
+    if (ui.contains(e.target)) { showUi(20000); return; }
+    if (document.body.classList.contains("bare") && ui.classList.contains("off")) showUi(20000);
+  }, true);
   window.addEventListener("keydown", (e) => {
     const tag = e.target && e.target.tagName;
-    if (tag === "SELECT" || tag === "INPUT") { showUi(); return; }
+    if (tag === "SELECT" || tag === "INPUT") { showUi(20000); return; }
     if (e.key === " ") { e.preventDefault(); ui.classList.contains("off") ? showUi() : hideUi(); return; }
     if (e.key >= "1" && e.key <= "5") setChannel(+e.key - 1);
     else if (e.key === "n" || e.key === "N") nextPat();
@@ -333,13 +336,12 @@
     else if (e.key === "p" || e.key === "P") $("power").click();
     else if (e.key === "f" || e.key === "F") $("full").click();
     else if (e.key === "d" || e.key === "D") $("demo").click();
-    showUi();
   });
   $("chan").addEventListener("change", () => setChannel(+$("chan").value));
 
   /* ---------- TV controls: frame, power, knobs ---------- */
   function applyFrame(on) {
-    document.body.classList.toggle("bare", !on); $("frame").classList.toggle("on", on); store.set("frame", on ? "1" : "0");
+    document.body.classList.toggle("bare", !on); $("frame").classList.toggle("on", on);
     requestAnimationFrame(resize);
   }
   $("frame").addEventListener("click", () => applyFrame(document.body.classList.contains("bare")));
@@ -348,9 +350,13 @@
     if (on) { fx.noise = 0.9; fx.tear = 0.6; fx.osd = 2.4; }
   }
   $("power").addEventListener("click", () => setPower(!pw.on));
-  $("pwr").addEventListener("click", () => setPower(!pw.on));
-  $("kn1").addEventListener("click", () => setChannel((chIx + 1) % CH.length));
-  $("kn2").addEventListener("click", nextPat);
+  $("pwr").addEventListener("pointerdown", (e) => { e.preventDefault(); setPower(!pw.on); });
+  let menuTurns = 0;
+  $("kn1").addEventListener("pointerdown", (e) => {            // the dial opens and closes the menu
+    e.preventDefault(); menuTurns++; $("k1").style.transform = `rotate(${menuTurns * 45}deg)`;
+    if (ui.classList.contains("off")) showUi(20000); else hideUi();
+  });
+  $("kn2").addEventListener("pointerdown", (e) => { e.preventDefault(); nextPat(); });
 
   /* ---------- loop ---------- */
   const bars = [$("m-b0"), $("m-b1"), $("m-b2"), $("m-b3")];
@@ -388,7 +394,8 @@
         R.text(sg, label, 70, 60, "#4dff72", 8, "#000"); R.text(sg, nm, 70, 116, "#4dff72", 5, "#000");
       }
     }
-    tv.render({ t: tAcc % 600, bright: c.vec ? 1 : viewBright, tint: c.tint, scan: c.scan, mask: c.mask, bloom: c.bloom, grain: c.grain,
+    const lit = c.lit ? clamp(0.8 * a.level + 0.6 * a.pulse, 0, 1.2) : 0;      // Cozy: the glass itself glows brighter with sound
+    tv.render({ t: tAcc % 600, bright: (c.vec ? 1 : viewBright) * (1 + 0.18 * lit), tint: c.tint, scan: c.scan, mask: c.mask, bloom: c.bloom + 0.7 * lit, grain: c.grain,
       curve: c.curve, noise: Math.max(fx.noise, pw.v < 1 && pw.on ? 0.25 * (1 - pw.v) : 0), tear: fx.tear, power: pw.on ? 1 - Math.pow(1 - pw.v, 2) : pw.v });
 
     if (!ui.classList.contains("off")) {
@@ -400,7 +407,7 @@
     requestAnimationFrame(frame);
   }
 
-  applyFrame(store.get("frame", window.innerWidth < window.innerHeight * 0.9 ? "0" : "1") === "1");
+  applyFrame(true);
   $("cab").classList.add("pow");
   applyInvert(store.get("inv", "0") === "1");
   resize();

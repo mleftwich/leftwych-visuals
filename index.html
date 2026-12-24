@@ -23,7 +23,7 @@
   :root { --ink: #d8cdb4; }
   #stage { position: fixed; inset: 0; display: grid; place-items: center; background: #050505; }
   #tv { position: relative; width: min(calc(100vw - 16px), calc((100dvh - 16px) * 1.4045)); aspect-ratio: 1000 / 712; }
-  #cab { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  #cab { touch-action: manipulation; -webkit-tap-highlight-color: transparent; position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   #cab * { fill: none; stroke: var(--ink); stroke-width: 1.4; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
   #cab text { fill: var(--ink); stroke: none; font: 600 11px/1 -apple-system, "Segoe UI", system-ui, sans-serif; letter-spacing: .22em; text-anchor: middle; }
   #cab .dim { stroke: #8f8672; } #cab text.dim { fill: #8f8672; stroke: none; }
@@ -66,10 +66,10 @@
       <path id="ticks1" class="dim" d=""/><circle cx="772" cy="300" r="52" class="hit"/></g>
     <g id="kn2"><circle cx="872" cy="300" r="40"/><circle cx="872" cy="300" r="28" class="dim"/><g class="knob" id="k2"><circle cx="872" cy="300" r="28" stroke="none"/><path d="M872 300 L872 276"/></g>
       <path id="ticks2" class="dim" d=""/><circle cx="872" cy="300" r="52" class="hit"/></g>
-    <text x="772" y="372" class="dim">CHANNEL</text><text x="872" y="372" class="dim">PATTERN</text>
+    <text x="772" y="372" class="dim">MENU</text><text x="872" y="372" class="dim">PATTERN</text>
     <g id="chbtns"></g>
     <rect x="724" y="468" width="200" height="38" rx="8" class="dim"/>
-    <text x="824" y="492" style="font-size:15px;letter-spacing:.5em" id="brand">LEFTWYCH</text>
+    <text x="824" y="493" style="font-size:17px;letter-spacing:.18em;font-weight:500" id="brand">@leftwych</text>
     <g id="pwr"><circle cx="750" cy="566" r="16"/><path d="M744 560 A9 9 0 1 0 756 560"/><path d="M750 553 L750 566"/><circle cx="750" cy="566" r="26" class="hit"/></g>
     <circle id="led" cx="796" cy="566" r="5"/>
     <path d="M846 552V580M860 552V580M874 552V580M888 552V580M902 552V580" class="dim"/>
@@ -94,6 +94,7 @@
   select { flex: 1; min-width: 0; padding: 6px 6px; }
   input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
   .filebtn { display: inline-block; }
+  #x { padding: 0; width: 30px; height: 30px; font-size: 20px; line-height: 1; border-radius: 50%; }
   .filebtn input { display: none; }
   #status { margin-top: 10px; color: var(--dim); min-height: 2.8em; }
   #status.warn { color: #e9b37a; }
@@ -105,8 +106,16 @@
   .val { width: 48px; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
   #db { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; }
   .hint { margin-top: 8px; color: #55555f; font-size: 11px; }
+  /* Portrait: the TV sits at the top and the menu below it, so the menu never covers the dial or buttons */
+  @media (orientation: portrait) {
+    #stage { place-items: start center; padding-top: max(10px, env(safe-area-inset-top)); }
+    #ui { top: auto; bottom: max(12px, env(safe-area-inset-bottom)); left: 12px; right: 12px; width: auto;
+      max-height: calc(100dvh - (100vw - 16px) * 0.712 - 50px); overflow-y: auto; }
+    body.bare #ui { max-height: calc(100dvh - 100vw * 0.75 - 40px); }
+  }
 </style>
 <div id="ui">
+  <div class="row" style="justify-content:space-between"><b style="color:var(--dim);font-weight:500">Menu</b><button id="x" aria-label="Close menu" title="Close">&times;</button></div>
   <div class="row">
     <button id="listen">Listen</button>
     <button id="demo" class="on">Demo</button>
@@ -121,7 +130,7 @@
   <div class="row"><label for="bri">Brightness</label><input id="bri" type="range" min="0.2" max="2" step="0.05" value="1"><span id="bv" class="val">1.00</span></div>
   <div class="row" id="colrow"><label for="col">Colour</label><select id="col"><option value="white">Soft white</option><option value="cool">Cool</option><option value="drift">Colour drift</option></select><button id="inv" title="Ink on parchment (I)">Invert</button></div>
   <div class="row"><label for="gate">Noise gate</label><input id="gate" type="range" min="-90" max="-40" step="1" value="-75"><span id="gv" style="width:48px;text-align:right">-75 dB</span></div>
-  <div class="row"><button id="cal">Set gate from room</button><button id="full">Fullscreen</button><button id="hide">Hide</button></div>
+  <div class="row"><button id="cal">Set gate from room</button><button id="full">Fullscreen</button></div>
   <div class="meter">
     <div class="row" style="margin:0"><span id="dot"></span><span id="db"></span></div>
     <div class="bar lv"><i id="m-lv"></i></div>
@@ -129,7 +138,7 @@
     <div class="bar"><i id="m-b2"></i></div><div class="bar"><i id="m-b3"></i></div>
   </div>
   <div id="status">Demo signal. Press Listen to use the microphone.</div>
-  <div class="hint">Tap or press a key to show this. Space hides it. 1 to 5 change channel, N next pattern, T frame, P power, I invert (Rings and Sand).</div>
+  <div class="hint">Tap the MENU dial on the TV to open this, and the x to close it. 1 to 5 change channel, N next pattern, T frame, P power, I invert (Rings and Sand).</div>
 </div>
 <audio id="player" playsinline></audio>
 

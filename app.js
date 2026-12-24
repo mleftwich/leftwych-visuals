@@ -3,6 +3,7 @@
   "use strict";
   const { Analyzer } = VizAnalysis;
   const { Rings, Sand, Theme } = VizScenes;
+  const R = VizRetro;
   const $ = (id) => document.getElementById(id);
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
   const ease = (dt, tau) => 1 - Math.exp(-dt / tau);
@@ -12,40 +13,90 @@
     set(k, v) { try { localStorage.setItem("viz." + k, v); } catch (e) {} },
   };
 
-  const cv = $("c"), g = cv.getContext("2d");
-  const scenes = [Rings, Sand];
-  let sceneIx = clamp(parseInt(store.get("scene", "0"), 10) || 0, 0, scenes.length - 1);
-  let W = 0, H = 0;
+  /* ---------- the picture: scenes draw into scn, the OSD is added on top in src, the CRT shader shows src ---------- */
+  const SW = 1280, SH = 960;
+  const mk = () => { const c = document.createElement("canvas"); c.width = SW; c.height = SH; return c; };
+  const scn = mk(), src = mk();
+  const g = scn.getContext("2d"), sg = src.getContext("2d");
+  const cv = $("tvc");
+  const tv = VizTV.create(cv, src);
+  if (!tv.isGL) document.body.classList.add("nogl");
+
+  // Channels. Rings and Sand are the original visualiser; the rest are pixel scenes that ignore Invert.
+  const CH = [
+    { name: "RINGS", s: Rings, vec: true, tint: [1, 1, 1], scan: 0.10, mask: 0.10, bloom: 0.15, grain: 0.02, curve: 0.03 },
+    { name: "SAND", s: Sand, vec: true, tint: [1, 1, 1], scan: 0.10, mask: 0.10, bloom: 0.15, grain: 0.02, curve: 0.03 },
+    { name: "GAME", s: R.Game, tint: [1, 1, 1], scan: 0.30, mask: 0.20, bloom: 0.30, grain: 0.03, curve: 0.05 },
+    { name: "VIS", s: R.Vis, tint: [1, 1, 1], scan: 0.30, mask: 0.20, bloom: 0.35, grain: 0.03, curve: 0.05 },
+    { name: "COZY", s: R.Cozy, tint: [1, 0.96, 0.88], scan: 0.18, mask: 0.10, bloom: 0.40, grain: 0.06, curve: 0.05 },
+  ];
+  let chIx = clamp(parseInt(store.get("chan", store.get("scene", "0")), 10) || 0, 0, CH.length - 1);
+  const fx = { noise: 0, tear: 0, osd: 0 };
+  const pw = { on: true, v: 1 };
 
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    W = window.innerWidth; H = window.innerHeight;
-    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    Theme.clear(g, W, H);
-    scenes.forEach((s) => s.resize && s.resize(W, H));
+    const r = $("scr").getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = clamp(Math.round(r.width * dpr), 320, SW);
+    cv.width = w; cv.height = Math.round(w * 3 / 4);
   }
   window.addEventListener("resize", resize);
+  CH.forEach((c) => c.s.resize && c.s.resize(SW, SH));
 
-  function setScene(i) {
-    sceneIx = i; store.set("scene", String(i));
-    $("patrow").style.display = i === 1 ? "" : "none";
-    scenes[i].reset && scenes[i].reset();
-    Theme.clear(g, W, H);
-    $("s0").classList.toggle("on", i === 0);
-    $("s1").classList.toggle("on", i === 1);
+  // cabinet details: channel buttons and knob ticks
+  const NS = "http://www.w3.org/2000/svg";
+  CH.forEach((c, i) => {
+    const gr = document.createElementNS(NS, "g"); gr.setAttribute("class", "chbtn"); gr.dataset.ch = i;
+    const x = 722 + i * 40;
+    gr.innerHTML = `<rect x="${x}" y="392" width="34" height="30" rx="6"/><text x="${x + 17}" y="413">${i + 1}</text><rect class="hit" x="${x - 3}" y="388" width="40" height="38"/>`;
+    gr.addEventListener("click", () => setChannel(i));
+    $("chbtns").appendChild(gr);
+  });
+  [["ticks1", 772], ["ticks2", 872]].forEach(([id, cx]) => {
+    let d = "";
+    for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a); d += `M${(cx + c * 46).toFixed(1)} ${(300 + sn * 46).toFixed(1)}L${(cx + c * 51).toFixed(1)} ${(300 + sn * 51).toFixed(1)}`; }
+    $(id).setAttribute("d", d);
+  });
+  let patClicks = 0;
+
+  function setChannel(i) {
+    i = clamp(i, 0, CH.length - 1);
+    const c = CH[i];
+    chIx = i; store.set("chan", String(i));
+    c.s.reset && c.s.reset();
+    if (c.vec) Theme.clear(g, SW, SH);
+    $("chan").value = String(i);
+    document.querySelectorAll(".chbtn").forEach((b) => b.classList.toggle("on", +b.dataset.ch === i));
+    $("k1").style.transform = `rotate(${-120 + i * 60}deg)`;
+    $("patrow").style.display = c.s.names ? "" : "none";
+    $("sizerow").style.display = c.vec ? "" : "none";
+    $("densrow").style.display = i === 1 ? "" : "none";
+    $("colrow").style.display = c.vec ? "" : "none";
+    $("inv").style.display = c.vec ? "" : "none";
+    if (c.s.names) fillPat();
+    fx.noise = 1; fx.tear = 1; fx.osd = 2.4;
   }
 
   /* ---------- look: pattern, grain size, brightness ---------- */
   const patSel = $("pat");
-  patSel.add(new Option("Auto (changes every 9 to 17 s)", "-1"));
-  Sand.names().forEach((n, i) => patSel.add(new Option(n, String(i))));
-  const savedPat = parseInt(store.get("pat", "-1"), 10);
-  patSel.value = String(Number.isFinite(savedPat) ? clamp(savedPat, -1, Sand.FIELDS.length - 1) : -1);
-  function applyPat() { const v = parseInt(patSel.value, 10); store.set("pat", String(v)); Sand.setMode(v); }
+  const patKey = () => (chIx === 1 ? "pat" : "pat" + chIx);
+  function fillPat() {
+    const sc = CH[chIx].s;
+    patSel.textContent = "";
+    patSel.add(new Option("Auto (changes every 9 to 17 s)", "-1"));
+    sc.names().forEach((n, k) => patSel.add(new Option(n, String(k))));
+    const saved = parseInt(store.get(patKey(), "-1"), 10), n = sc.names().length;
+    const v = Number.isFinite(saved) ? clamp(saved, -1, n - 1) : -1;
+    patSel.value = String(v);
+    if (sc === Sand && v >= 0) { Sand.cur = Sand.nxt = v; Sand.sel = v; } else sc.setMode(v);
+  }
+  function applyPat() { const v = parseInt(patSel.value, 10); store.set(patKey(), String(v)); CH[chIx].s.setMode(v); }
   patSel.addEventListener("change", applyPat);
-  $("nextpat").addEventListener("click", () => { Sand.next(); patSel.value = String(Sand.sel); });
-  if (parseInt(patSel.value, 10) >= 0) { Sand.cur = Sand.nxt = parseInt(patSel.value, 10); Sand.sel = Sand.cur; }
+  function nextPat() {
+    const sc = CH[chIx].s; if (!sc.next) return;
+    sc.next(); patSel.value = String(sc.sel); fx.osd = Math.max(fx.osd, 1.6);
+    patClicks++; $("k2").style.transform = `rotate(${patClicks * 36}deg)`;
+  }
+  $("nextpat").addEventListener("click", nextPat);
 
   // density, colour, invert
   function applyDensity() {
@@ -63,14 +114,14 @@
   function applyInvert(on) {
     Theme.invert = on; store.set("inv", on ? "1" : "0");
     $("inv").classList.toggle("on", on);
-    document.documentElement.style.background = document.body.style.background = Theme.bg();
-    Theme.clear(g, W, H);
+    Theme.clear(g, SW, SH);
   }
   $("inv").addEventListener("click", () => applyInvert(!Theme.invert));
 
+  let viewBright = 1;
   function applyLook() {
     const sz = +$("size").value, br = +$("bri").value;
-    Sand.size = Rings.size = sz; Sand.gain = Rings.gain = br;
+    Sand.size = sz * 1.5; Rings.size = sz; Sand.gain = Rings.gain = br; viewBright = br;
     $("sv").textContent = sz.toFixed(1); $("bv").textContent = br.toFixed(2);
     store.set("size", String(sz)); store.set("bri", String(br));
   }
@@ -90,7 +141,9 @@
   /* ---------- inputs ---------- */
   // Demo: a synthetic signal with the same shape as the real analysis, so the page is never blank.
   const demo = {
-    st: { level: 0, bands: [0.3, 0.3, 0.3, 0.3], onset: false, onsetStrength: 0, pulse: 0, bright: 0.5, gate: 1, rmsDb: -40 },
+    st: { level: 0, bands: [0.3, 0.3, 0.3, 0.3], onset: false, onsetStrength: 0, pulse: 0, bright: 0.5, gate: 1, rmsDb: -40,
+      spec: new Float32Array(32), peaks: new Float32Array(32), wave: new Float32Array(256) },
+    hold: new Float32Array(32), age: new Float32Array(32),
     next: 1.5,
     read(dt, t) {
       const s = this.st;
@@ -105,6 +158,21 @@
       if (this.next <= 0) {
         s.onset = true; s.onsetStrength = 0.4 + Math.random() * 0.6; s.pulse = 0.5 + 0.5 * s.onsetStrength;
         this.next = 1.5 + Math.random() * 3.5;
+      }
+      // spectrum bars and a waveform shaped from the same four bands, so every channel has something to show
+      for (let i = 0; i < 32; i++) {
+        const u = i / 31 * 3, k = Math.min(2, Math.floor(u)), f = u - k;
+        const base = s.bands[k] * (1 - f) + s.bands[k + 1] * f;
+        const tgt = clamp(base * (0.55 + 0.45 * Math.sin(i * 1.7 + t * (2 + (i % 5) * 0.6))) * (1 + 0.5 * s.pulse), 0, 1);
+        s.spec[i] += (tgt - s.spec[i]) * ease(dt, tgt > s.spec[i] ? 0.04 : 0.22);
+        if (s.spec[i] >= this.hold[i]) { this.hold[i] = s.spec[i]; this.age[i] = 0.5; }
+        else if ((this.age[i] -= dt) < 0) this.hold[i] = Math.max(s.spec[i], this.hold[i] - 0.7 * dt);
+        s.peaks[i] = this.hold[i];
+      }
+      const amp = clamp(0.25 + 0.7 * s.level + 0.2 * s.pulse, 0, 0.9), ph = t * 6.0;
+      for (let i = 0; i < 256; i++) {
+        const x = i / 256 * Math.PI * 2;
+        s.wave[i] = clamp(amp * (Math.sin(x * 3 + ph) + 0.5 * Math.sin(x * 7 - ph * 1.7) + 0.25 * Math.sin(x * 13 + ph * 0.6)) / 1.75 * 1.4, -0.9, 0.9);
       }
       return s;
     },
@@ -258,15 +326,31 @@
     const tag = e.target && e.target.tagName;
     if (tag === "SELECT" || tag === "INPUT") { showUi(); return; }
     if (e.key === " ") { e.preventDefault(); ui.classList.contains("off") ? showUi() : hideUi(); return; }
-    if (e.key === "1") setScene(0); else if (e.key === "2") setScene(1);
-    else if ((e.key === "n" || e.key === "N") && sceneIx === 1) $("nextpat").click();
-    else if (e.key === "i" || e.key === "I") $("inv").click();
+    if (e.key >= "1" && e.key <= "5") setChannel(+e.key - 1);
+    else if (e.key === "n" || e.key === "N") nextPat();
+    else if ((e.key === "i" || e.key === "I") && CH[chIx].vec) $("inv").click();
+    else if (e.key === "t" || e.key === "T") $("frame").click();
+    else if (e.key === "p" || e.key === "P") $("power").click();
     else if (e.key === "f" || e.key === "F") $("full").click();
     else if (e.key === "d" || e.key === "D") $("demo").click();
     showUi();
   });
-  $("s0").addEventListener("click", () => setScene(0));
-  $("s1").addEventListener("click", () => setScene(1));
+  $("chan").addEventListener("change", () => setChannel(+$("chan").value));
+
+  /* ---------- TV controls: frame, power, knobs ---------- */
+  function applyFrame(on) {
+    document.body.classList.toggle("bare", !on); $("frame").classList.toggle("on", on); store.set("frame", on ? "1" : "0");
+    requestAnimationFrame(resize);
+  }
+  $("frame").addEventListener("click", () => applyFrame(document.body.classList.contains("bare")));
+  function setPower(on) {
+    pw.on = on; $("power").classList.toggle("on", on); $("cab").classList.toggle("pow", on);
+    if (on) { fx.noise = 0.9; fx.tear = 0.6; fx.osd = 2.4; }
+  }
+  $("power").addEventListener("click", () => setPower(!pw.on));
+  $("pwr").addEventListener("click", () => setPower(!pw.on));
+  $("kn1").addEventListener("click", () => setChannel((chIx + 1) % CH.length));
+  $("kn2").addEventListener("click", nextPat);
 
   /* ---------- loop ---------- */
   const bars = [$("m-b0"), $("m-b1"), $("m-b2"), $("m-b3")];
@@ -293,7 +377,19 @@
       }
     }
 
-    scenes[sceneIx].draw(g, W, H, tAcc, dt, a);
+    const c = CH[chIx];
+    pw.v = clamp(pw.v + (pw.on ? dt / 0.7 : -dt / 0.45), 0, 1);
+    fx.noise *= Math.exp(-dt / 0.16); fx.tear *= Math.exp(-dt / 0.2); if (fx.osd > 0) fx.osd -= dt;
+    if (pw.v > 0) {
+      c.s.draw(g, SW, SH, tAcc, dt, a);
+      sg.drawImage(scn, 0, 0);
+      if (fx.osd > 0 && pw.v > 0.9) {
+        const label = "CH " + (chIx + 1), nm = c.s.names && patSel.value !== "-1" ? c.s.names()[+patSel.value].toUpperCase() : c.name;
+        R.text(sg, label, 70, 60, "#4dff72", 8, "#000"); R.text(sg, nm, 70, 116, "#4dff72", 5, "#000");
+      }
+    }
+    tv.render({ t: tAcc % 600, bright: c.vec ? 1 : viewBright, tint: c.tint, scan: c.scan, mask: c.mask, bloom: c.bloom, grain: c.grain,
+      curve: c.curve, noise: Math.max(fx.noise, pw.v < 1 && pw.on ? 0.25 * (1 - pw.v) : 0), tear: fx.tear, power: pw.on ? 1 - Math.pow(1 - pw.v, 2) : pw.v });
 
     if (!ui.classList.contains("off")) {
       lvBar.style.width = (a.level * 100).toFixed(0) + "%";
@@ -304,9 +400,12 @@
     requestAnimationFrame(frame);
   }
 
-  resize();
+  applyFrame(store.get("frame", window.innerWidth < window.innerHeight * 0.9 ? "0" : "1") === "1");
+  $("cab").classList.add("pow");
   applyInvert(store.get("inv", "0") === "1");
-  setScene(sceneIx);
+  resize();
+  setChannel(chIx);
+  fx.osd = 0; fx.noise = 0;
   showUi(15000);
   requestAnimationFrame(frame);
 })();

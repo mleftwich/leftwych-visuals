@@ -1,6 +1,6 @@
 // Cache-first copy of the page so it keeps working with no internet at a gig.
-const CACHE = "viz-v1";
-const FILES = ["./", "index.html", "analysis.js", "scenes.js", "app.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-180.png"];
+const CACHE = "viz-v2";
+const FILES = ["./", "index.html", "analysis.js", "scenes.js", "retro.js", "tv.js", "app.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-180.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", (e) => {

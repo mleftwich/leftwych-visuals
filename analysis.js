@@ -11,6 +11,9 @@
      bright         0..1  slow spectral brightness (dark to bright), changes over seconds
      gate           0..1  0 when the room is effectively silent
      rmsDb          raw level in dBFS, for the meter
+     spec[0..31]    0..1  log-spaced spectrum bars (60 Hz to 14 kHz), fast attack, slow fall
+     peaks[0..31]   0..1  peak-hold caps that hang then fall, for classic analyser displays
+     wave[0..255]   -1..1 triggered, auto-gained waveform for an oscilloscope
 */
 (function (root) {
   "use strict";
@@ -38,6 +41,65 @@
       else this.floor += (db - this.floor) * coef(dt, this.floorRise);
       if (this.floor > this.peak - this.minSpan) this.floor = this.peak - this.minSpan;
       return clamp((db - this.floor) / (this.peak - this.floor), 0, 1);
+    }
+  }
+
+  /* 32 log-spaced bars with peak-hold caps, as on a classic analyser. Self-scaling like the
+     rest: the loudest bar sets the top, with a fixed 50 dB span below it. */
+  class SpectrumBars {
+    constructor(sampleRate, fftSize, n = 32) {
+      this.n = n;
+      const hz = sampleRate / fftSize, nb = fftSize / 2;
+      const bin = (f) => clamp(Math.round(f / hz), 1, nb - 1);
+      this.bins = [];
+      for (let i = 0; i < n; i++) {
+        const a = bin(60 * Math.pow(14000 / 60, i / n));
+        this.bins.push([a, Math.max(a + 1, bin(60 * Math.pow(14000 / 60, (i + 1) / n)))]);
+      }
+      this.bars = new Float32Array(n);
+      this.peaks = new Float32Array(n);
+      this.hold = new Float32Array(n);
+      this.ref = -60;
+      this.span = 50;
+    }
+    update(freqDb, gate, dt) {
+      const n = this.n, db = this._db || (this._db = new Float32Array(n));
+      let top = -200;
+      for (let i = 0; i < n; i++) {
+        const [a, z] = this.bins[i];
+        let p = 0;
+        for (let k = a; k < z; k++) p += Math.pow(10, Math.max(freqDb[k], -140) / 10);
+        db[i] = 10 * Math.log10(p / (z - a) + 1e-14);
+        if (db[i] > top) top = db[i];
+      }
+      if (top > this.ref) this.ref = top; else this.ref = Math.max(top, this.ref - 2 * dt, -100);
+      const up = coef(dt, 0.03), down = coef(dt, 0.2);
+      for (let i = 0; i < n; i++) {
+        const x = Math.pow(clamp((db[i] - (this.ref - this.span)) / this.span, 0, 1), 1.25) * gate;
+        this.bars[i] += (x - this.bars[i]) * (x > this.bars[i] ? up : down);
+        if (this.bars[i] >= this.peaks[i]) { this.peaks[i] = this.bars[i]; this.hold[i] = 0.5; }
+        else if ((this.hold[i] -= dt) <= 0) this.peaks[i] = Math.max(this.bars[i], this.peaks[i] - 0.7 * dt);
+      }
+    }
+  }
+
+  /* 256-point waveform, started at a rising zero crossing so a steady tone holds still on
+     screen, then auto-gained (capped, and scaled by the gate so room noise stays flat). */
+  class Scope {
+    constructor() { this.out = new Float32Array(256); this.amp = 0.05; }
+    update(td, gate, dt) {
+      const n = td.length, span = Math.min(1024, n >> 1);
+      let start = 0;
+      for (let i = 1; i < n - span; i++) { if (td[i - 1] < 0 && td[i] >= 0) { start = i; break; } }
+      let pk = 0;
+      for (let i = 0; i < n; i++) { const v = Math.abs(td[i]); if (v > pk) pk = v; }
+      if (pk > this.amp) this.amp = pk; else this.amp = Math.max(pk, this.amp * Math.exp(-dt * 0.7), 0.003);
+      const g = Math.min(0.9 / this.amp, 100) * gate, step = span / 256;
+      for (let i = 0; i < 256; i++) {
+        let s = 0; const a = start + Math.floor(i * step), m = Math.max(1, Math.floor(step));
+        for (let k = 0; k < m; k++) s += td[a + k];
+        this.out[i] = clamp((s / m) * g, -1, 1);
+      }
     }
   }
 
@@ -73,10 +135,13 @@
 
       this.cBins = [bin(80), bin(8000)];
       this.bright = 0.4;
+      this.specBars = new SpectrumBars(sampleRate, fftSize, 32);
+      this.scope = new Scope();
 
       this.out = {
         level: 0, bands: [0, 0, 0, 0], onset: false, onsetStrength: 0,
         pulse: 0, bright: 0.4, gate: 0, rmsDb: -120, flux: 0,
+        spec: this.specBars.bars, peaks: this.specBars.peaks, wave: this.scope.out,
       };
     }
 
@@ -162,11 +227,13 @@
       o.bright = this.bright;
       o.gate = gate;
       o.rmsDb = rmsDb;
+      this.specBars.update(freqDb, gate, dt);
+      this.scope.update(timeData, gate, dt);
       return o;
     }
   }
 
-  const api = { Analyzer, Normaliser };
+  const api = { Analyzer, Normaliser, SpectrumBars, Scope };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.VizAnalysis = api;
 })(typeof self !== "undefined" ? self : this);

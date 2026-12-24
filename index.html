@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Live visualiser</title>
-<meta name="description" content="Full-screen audio-reactive visualiser for live music: geometric forms and Chladni sand that respond to a microphone.">
+<meta name="description" content="Audio-reactive visualiser for live music, on an old tube TV: geometric forms and Chladni sand, a side-scroller, classic visualisers and a flickering lamp, all driven by a microphone.">
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -18,13 +18,66 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: #000; color: var(--fg); overflow: hidden;
     font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
-  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   body.nocursor { cursor: none; }
+  /* the TV: a thin-line cabinet drawn in SVG, with the screen as a rounded window over it */
+  :root { --ink: #d8cdb4; }
+  #stage { position: fixed; inset: 0; display: grid; place-items: center; background: #050505; }
+  #tv { position: relative; width: min(calc(100vw - 16px), calc((100dvh - 16px) * 1.4045)); aspect-ratio: 1000 / 712; }
+  #cab { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  #cab * { fill: none; stroke: var(--ink); stroke-width: 1.4; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
+  #cab text { fill: var(--ink); stroke: none; font: 600 11px/1 -apple-system, "Segoe UI", system-ui, sans-serif; letter-spacing: .22em; text-anchor: middle; }
+  #cab .dim { stroke: #8f8672; } #cab text.dim { fill: #8f8672; stroke: none; }
+  #cab .hit, #cab .chbtn rect.hit { fill: transparent; stroke: none; pointer-events: all; cursor: pointer; }
+  #cab .chbtn rect { stroke: #8f8672; } #cab .chbtn text { font-size: 15px; letter-spacing: 0; fill: #8f8672; }
+  #cab .chbtn.on rect { stroke: #ffd27a; } #cab .chbtn.on text { fill: #ffd27a; }
+  #cab .knob { transform-box: fill-box; transform-origin: 50% 50%; transition: transform .35s cubic-bezier(.3,1.4,.5,1); }
+  #cab #led { stroke: #5a5446; } #cab.pow #led { fill: #ffb347; stroke: #ffb347; }
+  #scr { position: absolute; left: 8.4%; top: 20.225%; width: 57.6%; height: 60.674%; border-radius: 6.9% / 9.3%; overflow: hidden; background: #000; }
+  #tvc { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #glass { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #glass * { fill: none; stroke: rgba(255,255,255,.28); stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-linecap: round; }
+  #scan { position: absolute; inset: 0; pointer-events: none; display: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,.22) 0 1px, transparent 1px 3px); }
+  body.nogl #scan { display: block; }
+  /* Frame off: just the screen, 4:3, as large as it fits */
+  body.bare #tv { width: min(100vw, 100dvh * 1.3333); aspect-ratio: 4 / 3; }
+  body.bare #cab, body.bare #glass { display: none; }
+  body.bare #scr { left: 0; top: 0; width: 100%; height: 100%; border-radius: 0; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
+<div id="stage"><div id="tv">
+  <svg id="cab" viewBox="0 0 1000 712" aria-label="Television">
+    <!-- rabbit ears -->
+    <path d="M320 92 Q360 68 400 92"/>
+    <path d="M352 76 L262 14"/><circle cx="262" cy="14" r="4"/>
+    <path d="M368 76 L458 20"/><circle cx="458" cy="20" r="4"/>
+    <!-- cabinet -->
+    <rect x="40" y="92" width="920" height="548" rx="48"/>
+    <rect x="52" y="104" width="896" height="524" rx="38" class="dim"/>
+    <rect x="72" y="132" width="600" height="456" rx="44"/>
+    <rect x="84" y="144" width="576" height="432" rx="40" class="dim"/>
+    <path d="M108 640 L90 696 L112 696 L136 640"/><path d="M892 640 L910 696 L888 696 L864 640"/>
+    <!-- side panel -->
+    <path d="M700 124 L700 608" class="dim"/>
+    <rect x="724" y="130" width="200" height="92" rx="10"/>
+    <path d="M740 144H908M740 155H908M740 166H908M740 177H908M740 188H908M740 199H908M740 210H908" class="dim"/>
+    <g id="kn1"><circle cx="772" cy="300" r="40"/><circle cx="772" cy="300" r="28" class="dim"/><g class="knob" id="k1"><circle cx="772" cy="300" r="28" stroke="none"/><path d="M772 300 L772 276"/></g>
+      <path id="ticks1" class="dim" d=""/><circle cx="772" cy="300" r="52" class="hit"/></g>
+    <g id="kn2"><circle cx="872" cy="300" r="40"/><circle cx="872" cy="300" r="28" class="dim"/><g class="knob" id="k2"><circle cx="872" cy="300" r="28" stroke="none"/><path d="M872 300 L872 276"/></g>
+      <path id="ticks2" class="dim" d=""/><circle cx="872" cy="300" r="52" class="hit"/></g>
+    <text x="772" y="372" class="dim">CHANNEL</text><text x="872" y="372" class="dim">PATTERN</text>
+    <g id="chbtns"></g>
+    <rect x="724" y="468" width="200" height="38" rx="8" class="dim"/>
+    <text x="824" y="492" style="font-size:15px;letter-spacing:.5em" id="brand">LEFTWYCH</text>
+    <g id="pwr"><circle cx="750" cy="566" r="16"/><path d="M744 560 A9 9 0 1 0 756 560"/><path d="M750 553 L750 566"/><circle cx="750" cy="566" r="26" class="hit"/></g>
+    <circle id="led" cx="796" cy="566" r="5"/>
+    <path d="M846 552V580M860 552V580M874 552V580M888 552V580M902 552V580" class="dim"/>
+  </svg>
+  <div id="scr"><canvas id="tvc"></canvas><div id="scan"></div>
+    <svg id="glass" viewBox="0 0 576 432" preserveAspectRatio="none"><path d="M40 92 Q40 48 84 44"/><path d="M52 112 Q52 76 78 62" opacity=".6"/></svg>
+  </div>
+</div></div>
 
 <style>
   #ui { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
@@ -60,12 +113,13 @@
     <label class="filebtn">Audio file<input id="file" type="file" accept="audio/*"></label>
   </div>
   <div class="row"><label for="mic">Input</label><select id="mic" disabled><option value="">Default microphone</option></select></div>
-  <div class="row"><label>Scene</label><button id="s0" class="on">Rings</button><button id="s1">Sand</button></div>
+  <div class="row"><label for="chan">Channel</label><select id="chan"><option value="0">1 Rings</option><option value="1">2 Sand</option><option value="2">3 Game</option><option value="3">4 Vis</option><option value="4">5 Cozy</option></select></div>
+  <div class="row"><label>TV</label><button id="frame" class="on" title="Cabinet on or off (T)">Frame</button><button id="power" class="on" title="Power (P)">Power</button></div>
   <div class="row" id="patrow"><label for="pat">Pattern</label><select id="pat"></select><button id="nextpat" title="Next pattern (N)">Next</button></div>
-  <div class="row"><label for="size">Grain size</label><input id="size" type="range" min="0.5" max="8" step="0.1" value="2"><span id="sv" class="val">2.0</span></div>
-  <div class="row"><label for="dens">Density</label><input id="dens" type="range" min="0.25" max="2.5" step="0.05" value="1"><span id="dv" class="val">1.00x</span></div>
+  <div class="row" id="sizerow"><label for="size">Grain size</label><input id="size" type="range" min="0.5" max="8" step="0.1" value="2"><span id="sv" class="val">2.0</span></div>
+  <div class="row" id="densrow"><label for="dens">Density</label><input id="dens" type="range" min="0.25" max="2.5" step="0.05" value="1"><span id="dv" class="val">1.00x</span></div>
   <div class="row"><label for="bri">Brightness</label><input id="bri" type="range" min="0.2" max="2" step="0.05" value="1"><span id="bv" class="val">1.00</span></div>
-  <div class="row"><label for="col">Colour</label><select id="col"><option value="white">Soft white</option><option value="cool">Cool</option><option value="drift">Colour drift</option></select><button id="inv" title="Ink on parchment (I)">Invert</button></div>
+  <div class="row" id="colrow"><label for="col">Colour</label><select id="col"><option value="white">Soft white</option><option value="cool">Cool</option><option value="drift">Colour drift</option></select><button id="inv" title="Ink on parchment (I)">Invert</button></div>
   <div class="row"><label for="gate">Noise gate</label><input id="gate" type="range" min="-90" max="-40" step="1" value="-75"><span id="gv" style="width:48px;text-align:right">-75 dB</span></div>
   <div class="row"><button id="cal">Set gate from room</button><button id="full">Fullscreen</button><button id="hide">Hide</button></div>
   <div class="meter">
@@ -75,12 +129,14 @@
     <div class="bar"><i id="m-b2"></i></div><div class="bar"><i id="m-b3"></i></div>
   </div>
   <div id="status">Demo signal. Press Listen to use the microphone.</div>
-  <div class="hint">Tap or press a key to show this. Space hides it. 1 and 2 switch scene, N next pattern, I invert.</div>
+  <div class="hint">Tap or press a key to show this. Space hides it. 1 to 5 change channel, N next pattern, T frame, P power, I invert (Rings and Sand).</div>
 </div>
 <audio id="player" playsinline></audio>
 
 <script src="analysis.js"></script>
 <script src="scenes.js"></script>
+<script src="retro.js"></script>
+<script src="tv.js"></script>
 <script src="app.js"></script>
 <script>
   // offline copy after the first visit (needs https or localhost)

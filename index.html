@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Live visualiser</title>
+<meta name="description" content="Full-screen audio-reactive visualiser for live music: geometric forms and Chladni sand that respond to a microphone.">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Visualiser">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { color-scheme: dark; --fg: #d6d6df; --dim: #7a7a88; --line: #2b2b34; --accent: #8fb4ff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--fg); overflow: hidden;
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  body.nocursor { cursor: none; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<style>
+  #ui { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
+    width: min(300px, calc(100vw - 24px)); padding: 12px; background: rgba(0,0,0,.72); border: 1px solid var(--line);
+    border-radius: 10px; transition: opacity .25s; }
+  #ui.off { opacity: 0; pointer-events: none; }
+  #ui .row { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+  #ui .row:first-child { margin-top: 0; }
+  #ui label { color: var(--dim); min-width: 74px; }
+  button, select, .filebtn { font: inherit; color: var(--fg); background: transparent; border: 1px solid var(--line);
+    border-radius: 7px; padding: 6px 10px; cursor: pointer; }
+  button:hover, select:hover, .filebtn:hover { border-color: #4a4a58; }
+  button.on { border-color: var(--accent); color: var(--accent); }
+  select { flex: 1; min-width: 0; padding: 6px 6px; }
+  input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .filebtn { display: inline-block; }
+  .filebtn input { display: none; }
+  #status { margin-top: 10px; color: var(--dim); min-height: 2.8em; }
+  #status.warn { color: #e9b37a; }
+  .meter { margin-top: 10px; display: grid; gap: 3px; }
+  .bar { height: 4px; background: #14141a; border-radius: 2px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); }
+  .bar.lv i { background: #d6d6df; }
+  #dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); opacity: 0; }
+  .val { width: 48px; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+  #db { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .hint { margin-top: 8px; color: #55555f; font-size: 11px; }
+</style>
+<div id="ui">
+  <div class="row">
+    <button id="listen">Listen</button>
+    <button id="demo" class="on">Demo</button>
+    <label class="filebtn">Audio file<input id="file" type="file" accept="audio/*"></label>
+  </div>
+  <div class="row"><label for="mic">Input</label><select id="mic" disabled><option value="">Default microphone</option></select></div>
+  <div class="row"><label>Scene</label><button id="s0" class="on">Rings</button><button id="s1">Sand</button></div>
+  <div class="row" id="patrow"><label for="pat">Pattern</label><select id="pat"></select><button id="nextpat" title="Next pattern (N)">Next</button></div>
+  <div class="row"><label for="size">Grain size</label><input id="size" type="range" min="0.5" max="8" step="0.1" value="2"><span id="sv" class="val">2.0</span></div>
+  <div class="row"><label for="dens">Density</label><input id="dens" type="range" min="0.25" max="2.5" step="0.05" value="1"><span id="dv" class="val">1.00x</span></div>
+  <div class="row"><label for="bri">Brightness</label><input id="bri" type="range" min="0.2" max="2" step="0.05" value="1"><span id="bv" class="val">1.00</span></div>
+  <div class="row"><label for="col">Colour</label><select id="col"><option value="white">Soft white</option><option value="cool">Cool</option><option value="drift">Colour drift</option></select><button id="inv" title="Ink on parchment (I)">Invert</button></div>
+  <div class="row"><label for="gate">Noise gate</label><input id="gate" type="range" min="-90" max="-40" step="1" value="-75"><span id="gv" style="width:48px;text-align:right">-75 dB</span></div>
+  <div class="row"><button id="cal">Set gate from room</button><button id="full">Fullscreen</button><button id="hide">Hide</button></div>
+  <div class="meter">
+    <div class="row" style="margin:0"><span id="dot"></span><span id="db"></span></div>
+    <div class="bar lv"><i id="m-lv"></i></div>
+    <div class="bar"><i id="m-b0"></i></div><div class="bar"><i id="m-b1"></i></div>
+    <div class="bar"><i id="m-b2"></i></div><div class="bar"><i id="m-b3"></i></div>
+  </div>
+  <div id="status">Demo signal. Press Listen to use the microphone.</div>
+  <div class="hint">Tap or press a key to show this. Space hides it. 1 and 2 switch scene, N next pattern, I invert.</div>
+</div>
+<audio id="player" playsinline></audio>
+
+<script src="analysis.js"></script>
+<script src="scenes.js"></script>
+<script src="app.js"></script>
+<script>
+  // offline copy after the first visit (needs https or localhost)
+  if ("serviceWorker" in navigator) { window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); }); }
+</script>
+</body>
+</html>

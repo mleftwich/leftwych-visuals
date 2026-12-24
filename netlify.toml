@@ -1,0 +1,9 @@
+# Static site: no build step, the repo root is the site.
+[build]
+  publish = "."
+
+# The service worker must always be revalidated so updates reach the device.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
